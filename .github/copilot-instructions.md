@@ -2,7 +2,7 @@
 
 ## Project overview
 
-This repository contains a small, single-page weather app built as a static HTML file (`index.html`). There is no framework, build system, bundler, or package manifest.
+This repository contains a small, single-page weather app built as a static HTML file (`index.html`), plus a native Android app under `android/`.
 
 The app’s architecture is intentionally simple:
 
@@ -12,15 +12,17 @@ The app’s architecture is intentionally simple:
 - It fetches forecast data from the Open-Meteo API using the browser’s `fetch()` API.
 - It relies on browser geolocation (`navigator.geolocation`) when the user chooses automatic detection.
 - The app renders DOM content dynamically and updates the clock and forecast sections in place.
+- The Android app is a standalone Java/Gradle project in `android/`; its UI and weather/location logic live in `android/app/`.
 
-Keep changes compatible with this static, browser-only model. Do not introduce React/Vue, a build step, or a dependency system unless the repository explicitly adds one.
+Keep the web app compatible with its static, browser-only model. Do not introduce a web framework or dependency system. Android-specific files belong under `android/`.
 
 ## Build, test, and lint commands
 
-No build, test, or lint tooling is configured in this repository.
+No web build, test, or lint tooling is configured in this repository.
 
-- No `package.json`, `Makefile`, or CI workflow was found.
+- No web package manifest, Makefile, or CI workflow is configured.
 - There is no automated test suite to run.
+- Build the Android APK from `android/` with `./gradlew assembleDebug` (requires an Android SDK).
 - For local preview, serve the site from the repo root with:
 
   ```bash
