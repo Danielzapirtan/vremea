@@ -2,9 +2,9 @@ package ro.vremea.app;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.location.Location;
 import android.location.LocationListener;
@@ -39,10 +39,10 @@ public class MainActivity extends Activity {
     private static final int ACCENT = Color.rgb(79, 195, 247);
     private static final int MUTED = Color.rgb(122, 155, 181);
     private static final int TEXT = Color.rgb(232, 244, 253);
-    private static final int BORDER = Color.rgb(42, 63, 82);
 
     private LinearLayout root, content, tabs;
     private TextView clock, coords, status;
+    private Button currentTab, hourlyTab, dailyTab, settingsTab;
     private EditText latInput, lonInput;
     private SharedPreferences preferences;
     private double latitude, longitude;
@@ -56,9 +56,6 @@ public class MainActivity extends Activity {
             handler.postDelayed(this, 1000);
         }
     };
-
-    private static final String[] ICONS = {"☀️","🌤️","⛅","☁️","🌫️","🌫️","🌦️","🌦️","🌧️","🌧️","🌧️","🌨️","🌨️","❄️","🌨️","🌦️","🌧️","⛈️","🌨️","❄️","⛈️","⛈️","⛈️"};
-    private static final String[] DESCRIPTIONS = {"Cer senin","Predominant senin","Parțial noros","Înnorat","Ceață","Ceață cu chiciură","Burnițe ușoare","Burnițe moderate","Burnițe intense","Ploaie ușoară","Ploaie moderată","Ploaie puternică","Ninsoare ușoară","Ninsoare moderată","Ninsoare abundentă","Fulgi de gheață","Averse ușoare","Averse moderate","Averse puternice","Averse de ninsoare","Averse abundente de ninsoare","Furtună","Furtună cu grindină"};
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -99,10 +96,15 @@ public class MainActivity extends Activity {
 
         tabs = row();
         tabs.setBackgroundColor(CARD);
-        tabs.addView(tab("Acum", "current"), weight(1));
-        tabs.addView(tab("Ore", "hourly"), weight(1));
-        tabs.addView(tab("Zile", "daily"), weight(1));
-        tabs.addView(tab("Locație", "settings"), weight(1));
+        currentTab = tab("Acum", "current");
+        hourlyTab = tab("Ore", "hourly");
+        dailyTab = tab("Zile", "daily");
+        settingsTab = tab("Locație", "settings");
+        tabs.addView(currentTab, weight(1));
+        tabs.addView(hourlyTab, weight(1));
+        tabs.addView(dailyTab, weight(1));
+        tabs.addView(settingsTab, weight(1));
+        setActiveTab("current");
         root.addView(tabs);
 
         ScrollView scroll = new ScrollView(this);
@@ -114,10 +116,13 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-    private View tab(String text, final String name) {
+    private Button tab(String text, final String name) {
         Button b = button(text, v -> {
             if (name.equals("settings")) showSettings();
-            else if (name.equals("current")) fetchWeather();
+            else if (name.equals("current")) {
+                setActiveTab("current");
+                fetchWeather();
+            }
             else showForecast(name);
         });
         b.setTextSize(12);
@@ -125,6 +130,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSettings() {
+        setActiveTab("settings");
         content.removeAllViews();
         content.addView(label("LOCAȚIE GPS", 12, MUTED));
         LinearLayout inputs = row();
@@ -145,7 +151,8 @@ public class MainActivity extends Activity {
         try {
             double lat = Double.parseDouble(latInput.getText().toString());
             double lon = Double.parseDouble(lonInput.getText().toString());
-            if (lat < -90 || lat > 90 || lon < -180 || lon > 180) throw new NumberFormatException();
+            if (Double.isNaN(lat) || Double.isInfinite(lat) || Double.isNaN(lon) || Double.isInfinite(lon)
+                    || lat < -90 || lat > 90 || lon < -180 || lon > 180) throw new NumberFormatException();
             setLocation(lat, lon);
             showToast("Locație salvată");
             fetchWeather();
@@ -156,14 +163,25 @@ public class MainActivity extends Activity {
     }
 
     private void detectLocation() {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        boolean fineGranted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean coarseGranted = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        if (!fineGranted && !coarseGranted) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_REQUEST);
             return;
         }
         LocationManager manager = (LocationManager) getSystemService(LOCATION_SERVICE);
         try {
             status.setText("Se detectează...");
-            manager.requestSingleUpdate(LocationManager.NETWORK_PROVIDER, new LocationListener() {
+            String provider;
+            if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                provider = LocationManager.NETWORK_PROVIDER;
+            } else if (fineGranted && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                provider = LocationManager.GPS_PROVIDER;
+            } else {
+                status.setText("Activați locația dispozitivului.");
+                return;
+            }
+            manager.requestSingleUpdate(provider, new LocationListener() {
                 @Override public void onLocationChanged(Location location) {
                     setLocation(location.getLatitude(), location.getLongitude());
                     showToast("Locație detectată și salvată");
@@ -171,15 +189,22 @@ public class MainActivity extends Activity {
                 }
                 @Override public void onProviderDisabled(String provider) { status.setText("Activați locația dispozitivului."); }
             }, Looper.getMainLooper());
-        } catch (SecurityException e) {
-            status.setText("Permisiunea pentru locație este necesară.");
+        } catch (SecurityException | IllegalArgumentException e) {
+            status.setText("Nu s-a putut accesa locația dispozitivului.");
         }
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
-        if (request == LOCATION_REQUEST && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) detectLocation();
-        else if (status != null) status.setText("Permisiunea pentru locație a fost refuzată.");
+        if (request == LOCATION_REQUEST) {
+            for (int result : results) {
+                if (result == PackageManager.PERMISSION_GRANTED) {
+                    detectLocation();
+                    return;
+                }
+            }
+            if (status != null) status.setText("Permisiunea pentru locație a fost refuzată.");
+        }
     }
 
     private void setLocation(double lat, double lon) {
@@ -223,6 +248,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderCurrent(JSONObject data) {
+        setActiveTab("current");
         content.removeAllViews();
         try {
             JSONObject c = data.getJSONObject("current");
@@ -263,6 +289,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderForecast(JSONObject d, String type) {
+        setActiveTab(type);
         content.removeAllViews();
         try {
             if (type.equals("hourly")) {
@@ -298,14 +325,53 @@ public class MainActivity extends Activity {
         content.removeAllViews(); TextView t = label(message, 16, error ? Color.rgb(239,154,154) : MUTED); t.setGravity(Gravity.CENTER); t.setPadding(0, dp(50), 0, dp(50)); content.addView(t);
     }
 
-    private String icon(int code) { int index = code == 0 ? 0 : code <= 3 ? code : code < 50 ? 4 : code < 60 ? 6 : code < 70 ? 9 : code < 80 ? 12 : code < 90 ? 16 : 21; return ICONS[index]; }
-    private String description(int code) { int index = code == 0 ? 0 : code <= 3 ? code : code < 50 ? 4 : code < 60 ? 6 : code < 70 ? 9 : code < 80 ? 12 : code < 90 ? 16 : 21; return DESCRIPTIONS[index]; }
+    private String icon(int code) { return weatherInfo(code)[0]; }
+    private String description(int code) { return weatherInfo(code)[1]; }
+    private String[] weatherInfo(int code) {
+        switch (code) {
+            case 0: return new String[]{"☀️", "Cer senin"};
+            case 1: return new String[]{"🌤️", "Predominant senin"};
+            case 2: return new String[]{"⛅", "Parțial noros"};
+            case 3: return new String[]{"☁️", "Înnorat"};
+            case 45: return new String[]{"🌫️", "Ceață"};
+            case 48: return new String[]{"🌫️", "Ceață cu chiciură"};
+            case 51: return new String[]{"🌦️", "Burnițe ușoare"};
+            case 53: return new String[]{"🌦️", "Burnițe moderate"};
+            case 55: return new String[]{"🌧️", "Burnițe intense"};
+            case 61: return new String[]{"🌧️", "Ploaie ușoară"};
+            case 63: return new String[]{"🌧️", "Ploaie moderată"};
+            case 65: return new String[]{"🌧️", "Ploaie puternică"};
+            case 71: return new String[]{"🌨️", "Ninsoare ușoară"};
+            case 73: return new String[]{"🌨️", "Ninsoare moderată"};
+            case 75: return new String[]{"❄️", "Ninsoare abundentă"};
+            case 77: return new String[]{"🌨️", "Fulgi de gheață"};
+            case 80: return new String[]{"🌦️", "Averse ușoare"};
+            case 81: return new String[]{"🌧️", "Averse moderate"};
+            case 82: return new String[]{"⛈️", "Averse puternice"};
+            case 85: return new String[]{"🌨️", "Averse de ninsoare"};
+            case 86: return new String[]{"❄️", "Averse abundente de ninsoare"};
+            case 95: return new String[]{"⛈️", "Furtună"};
+            case 96: return new String[]{"⛈️", "Furtună cu grindină"};
+            case 99: return new String[]{"⛈️", "Furtună puternică cu grindină"};
+            default: return new String[]{"🌡️", "Necunoscut"};
+        }
+    }
     private String format(double value) { return String.format(Locale.US, "%.1f", value); }
     private String visibility(double m) { return m >= 1000 ? format(m / 1000) + " km" : Math.round(m) + " m"; }
     private String windDirection(double degrees) { return new String[]{"N","NE","E","SE","S","SV","V","NV"}[(int)Math.round(degrees / 45) % 8]; }
     private LinearLayout row() { LinearLayout l = new LinearLayout(this); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
     private TextView label(String text, int size, int color) { TextView t = new TextView(this); t.setText(text); t.setTextSize(size); t.setTextColor(color); t.setPadding(0, dp(3), 0, dp(3)); return t; }
     private Button button(String text, View.OnClickListener listener) { Button b = new Button(this); b.setText(text); b.setTextColor(ACCENT); b.setTextSize(12); b.setOnClickListener(listener); return b; }
+    private void setActiveTab(String name) {
+        if (currentTab == null) return;
+        Button[] buttons = {currentTab, hourlyTab, dailyTab, settingsTab};
+        String[] names = {"current", "hourly", "daily", "settings"};
+        for (int i = 0; i < buttons.length; i++) {
+            boolean active = names[i].equals(name);
+            buttons[i].setBackgroundTintList(ColorStateList.valueOf(active ? ACCENT : CARD2));
+            buttons[i].setTextColor(active ? BG : MUTED);
+        }
+    }
     private Button fullButton(String text, View.OnClickListener listener) { Button b = button(text, listener); b.setAllCaps(false); b.setLayoutParams(new LinearLayout.LayoutParams(-1, -2)); return b; }
     private EditText input(String value, String hint) { EditText e = new EditText(this); e.setText(value); e.setHint(hint); e.setHintTextColor(MUTED); e.setTextColor(TEXT); e.setTextSize(14); e.setInputType(2 | 8192); return e; }
     private LinearLayout.LayoutParams weight(float w) { return new LinearLayout.LayoutParams(0, -2, w); }
